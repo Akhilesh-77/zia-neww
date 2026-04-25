@@ -10,6 +10,7 @@ export type AIModelOption =
   | 'mistralai-devstral-2512' 
   | 'deepseek-r1-free'
   | 'deepseek-chat'
+  | 'deepseek-reasoner'
   | 'local-offline';
 
 export type VoicePreference = string;

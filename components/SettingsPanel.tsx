@@ -12,6 +12,8 @@ interface SettingsPanelProps {
   onClearData: () => void;
   selectedAI: AIModelOption;
   onSelectAI: (model: AIModelOption) => void;
+  deepSeekApiKey: string;
+  onSetDeepSeekApiKey: (key: string) => void;
   voicePreference: VoicePreference | null;
   onSetVoicePreference: (voice: VoicePreference | null) => void;
   hasConsented: boolean;
@@ -32,7 +34,8 @@ const aiModelOptions: { id: AIModelOption, name: string, quotaLimit?: number }[]
     { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro', quotaLimit: 2 },
     { id: 'gemini-flash-latest', name: 'Gemini Flash (Latest)', quotaLimit: 15 },
     { id: 'gemini-flash-lite-latest', name: 'Gemini Flash Lite', quotaLimit: 15 },
-    { id: 'deepseek-chat', name: 'DeepSeek Chat (Direct)' },
+    { id: 'deepseek-chat', name: 'DeepSeek V3 Chat' },
+    { id: 'deepseek-reasoner', name: 'DeepSeek R1 Reasoner' },
     { id: 'deepseek-r1-free', name: 'DeepSeek R1 Free (Chimera)' },
     { id: 'venice-dolphin-mistral-24b', name: 'Venice Dolphin Mistral 24B' },
     { id: 'mistralai-devstral-2512', name: 'Mistral Devstral 2512' },
@@ -61,10 +64,11 @@ const GeminiUsageItem: React.FC<{ modelName: string; count: number; limit: numbe
     );
 }
 
-const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, theme, toggleTheme, onClearData, selectedAI, onSelectAI, voicePreference, onSetVoicePreference, hasConsented, onConsentChange, onNavigate, geminiUsage, botReplyDelay, onSetBotReplyDelay }) => {
+const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, theme, toggleTheme, onClearData, selectedAI, onSelectAI, deepSeekApiKey, onSetDeepSeekApiKey, voicePreference, onSetVoicePreference, hasConsented, onConsentChange, onNavigate, geminiUsage, botReplyDelay, onSetBotReplyDelay }) => {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [isDisclaimerExpanded, setIsDisclaimerExpanded] = useState(false);
   const [isUsageExpanded, setIsUsageExpanded] = useState(false);
+  const [showDeepSeekKey, setShowDeepSeekKey] = useState(false);
 
   useEffect(() => {
     const loadVoices = () => {
@@ -165,6 +169,36 @@ const SettingsPanel: React.FC<SettingsPanelProps> = ({ isOpen, onClose, theme, t
                           <svg xmlns="http://www.w3.org/2000/svg" className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" /></svg>
                         )}
                     </button>
+                </div>
+
+                <div className="bg-white/5 dark:bg-black/10 p-4 rounded-xl">
+                    <p className="font-medium mb-1">DeepSeek API Key</p>
+                    <p className="text-[10px] text-gray-400 mb-2">
+                        Enter your DeepSeek API key for Chat/Reasoner models.
+                    </p>
+                    <div className="relative">
+                        <input 
+                            type={showDeepSeekKey ? "text" : "password"}
+                            value={deepSeekApiKey}
+                            onChange={(e) => onSetDeepSeekApiKey(e.target.value)}
+                            placeholder="sk-..."
+                            className="w-full bg-black/20 p-2 pr-10 rounded-lg border border-white/10 focus:outline-none focus:ring-2 focus:ring-accent text-sm"
+                        />
+                        <button 
+                            type="button"
+                            onClick={() => setShowDeepSeekKey(!showDeepSeekKey)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white"
+                        >
+                            {showDeepSeekKey ? (
+                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" /></svg>
+                            ) : (
+                                <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+                            )}
+                        </button>
+                    </div>
+                    <p className="text-[9px] text-gray-500 mt-2">
+                        Deployment tip: Set <code className="bg-white/5 px-1 rounded text-accent">DEEPSEEK_API</code> in your environment variables.
+                    </p>
                 </div>
                 
                  <div className="bg-white/5 dark:bg-black/10 p-4 rounded-xl">

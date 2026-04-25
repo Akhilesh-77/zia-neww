@@ -110,6 +110,7 @@ const App: React.FC = () => {
   const typingStartTime = useRef<Record<string, number>>({});
   
   const [selectedAI, setSelectedAI] = useState<AIModelOption>(() => initialData?.selectedAI || LOWEST_MODEL);
+  const [deepSeekApiKey, setDeepSeekApiKey] = useState<string>(() => initialData?.deepSeekApiKey || '');
   
   const [voicePreference, setVoicePreference] = useState<VoicePreference | null>(() => initialData?.voicePreference || null);
   const [hasConsented, setHasConsented] = useState<boolean>(() => initialData?.hasConsented || false);
@@ -146,7 +147,8 @@ const App: React.FC = () => {
         setGeminiUsage(data?.geminiUsage || {});
         setTheme(data?.theme || 'dark');
         
-        setSelectedAI(LOWEST_MODEL); 
+        setSelectedAI(data?.selectedAI || LOWEST_MODEL); 
+        setDeepSeekApiKey(data?.deepSeekApiKey || '');
 
         setVoicePreference(data?.voicePreference || null);
         setHasConsented(data?.hasConsented || false);
@@ -193,6 +195,8 @@ const App: React.FC = () => {
   useEffect(() => { if (isDataLoaded) saveUserData({ customBlocks }); }, [customBlocks, isDataLoaded]);
   useEffect(() => { if (isDataLoaded) saveUserData({ geminiUsage }); }, [geminiUsage, isDataLoaded]);
   useEffect(() => { if (isDataLoaded) saveUserData({ theme }); }, [theme, isDataLoaded]);
+  useEffect(() => { if (isDataLoaded) saveUserData({ selectedAI }); }, [selectedAI, isDataLoaded]);
+  useEffect(() => { if (isDataLoaded) saveUserData({ deepSeekApiKey }); }, [deepSeekApiKey, isDataLoaded]);
   
   useEffect(() => { if (isDataLoaded) saveUserData({ voicePreference }); }, [voicePreference, isDataLoaded]);
   useEffect(() => { if (isDataLoaded) saveUserData({ hasConsented }); }, [hasConsented, isDataLoaded]);
@@ -409,7 +413,8 @@ const App: React.FC = () => {
               { ...bot, personality: effectivePersonality },
               selectedAI,
               () => updateGeminiUsage(selectedAI, false),
-              () => updateGeminiUsage(selectedAI, true)
+              () => updateGeminiUsage(selectedAI, true),
+              deepSeekApiKey
           );
 
           if (botReplyDelay > 0) {
@@ -654,6 +659,7 @@ const App: React.FC = () => {
           onUpdateHistory={handleUpdateHistoryForBot} 
           onUpdateBot={handleSaveBot} 
           selectedAI={selectedAI} 
+          deepSeekApiKey={deepSeekApiKey}
           voicePreference={voicePreference} 
           onEdit={handleEditBot} 
           currentUser={defaultUser} 
@@ -677,7 +683,7 @@ const App: React.FC = () => {
 
   return (
     <div className={`w-full h-full flex flex-col font-sans relative ${theme}`}>
-      <SettingsPanel isOpen={isSettingsOpen} onClose={() => window.location.hash = lastHash.current || '#home'} theme={theme} toggleTheme={() => setTheme(t => t === 'light' ? 'dark' : 'light')} onClearData={handleClearData} selectedAI={selectedAI} onSelectAI={setSelectedAI} voicePreference={voicePreference} onSetVoicePreference={setVoicePreference} hasConsented={hasConsented} onConsentChange={handleConsentChange} onNavigate={handleNavigate} geminiUsage={geminiUsage} botReplyDelay={botReplyDelay} onSetBotReplyDelay={setBotReplyDelay} />
+      <SettingsPanel isOpen={isSettingsOpen} onClose={() => window.location.hash = lastHash.current || '#home'} theme={theme} toggleTheme={() => setTheme(t => t === 'light' ? 'dark' : 'light')} onClearData={handleClearData} selectedAI={selectedAI} onSelectAI={setSelectedAI} deepSeekApiKey={deepSeekApiKey} onSetDeepSeekApiKey={setDeepSeekApiKey} voicePreference={voicePreference} onSetVoicePreference={setVoicePreference} hasConsented={hasConsented} onConsentChange={handleConsentChange} onNavigate={handleNavigate} geminiUsage={geminiUsage} botReplyDelay={botReplyDelay} onSetBotReplyDelay={setBotReplyDelay} />
       <div className="flex-1 overflow-hidden">{renderPage()}</div>
       {currentPage !== 'chat' && currentPage !== 'stats' && currentPage !== 'photo' && currentPage !== 'version' && (
         <div className="fixed bottom-0 left-0 right-0 w-full"><FooterNav currentPage={currentPage} onNavigate={handleNavigate} /></div>

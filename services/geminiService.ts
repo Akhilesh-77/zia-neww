@@ -5,21 +5,21 @@ import { xyz } from "./xyz";
 import { processLocalResponse } from "./localBrain";
 
 // ------------------------------------------------------------------
-// 🔑 AUTHENTICATION SETUP (STRICT: process.env.API_KEY ONLY)
+// 🔑 AUTHENTICATION SETUP (STRICT: process.env.API_KEY ONLY for Gemini)
 // ------------------------------------------------------------------
 const getGeminiClient = () => {
   const key = process.env.GEMINI_API_KEY || process.env.API_KEY;
-  console.log("Gemini API key present:", !!key);
   if (!key) throw new Error("GEMINI_API_KEY environment variable is missing.");
   return new GoogleGenAI({ apiKey: key });
 };
 
-// ------------------------------------------------------------------
-// 🛠️ ERROR HANDLING & RECOVERY
-// ------------------------------------------------------------------
+const DEEPSEEK_BASE_URL = "https://api.deepseek.com";
+
 // ------------------------------------------------------------------
 // 🛠️ HELPERS & SANITIZATION
 // ------------------------------------------------------------------
+const isDeepSeekModel = (modelId: string) => modelId.startsWith('deepseek-');
+
 const mapModelId = (modelId: string): string => {
     const mapping: Record<string, string> = {
         'gemini-3-flash-preview': 'gemini-3-flash-preview',
@@ -29,9 +29,12 @@ const mapModelId = (modelId: string): string => {
         'gemini-flash-latest': 'gemini-flash-latest',
         'gemini-flash-lite-latest': 'gemini-3.1-flash-lite-preview',
         'gemini-3.1-pro-preview': 'gemini-3.1-pro-preview',
-        'gemini-3.1-flash-lite-preview': 'gemini-3.1-flash-lite-preview'
+        'gemini-3.1-flash-lite-preview': 'gemini-3.1-flash-lite-preview',
+        'deepseek-chat': 'deepseek-chat',
+        'deepseek-reasoner': 'deepseek-reasoner',
+        'deepseek-r1-free': 'deepseek-reasoner' // Fallback to reasoner if using official API
     };
-    return mapping[modelId] || 'gemini-3-flash-preview';
+    return mapping[modelId] || (isDeepSeekModel(modelId) ? modelId : 'gemini-3-flash-preview');
 };
 
 const sanitizeHistory = (history: ChatMessage[], maxMessages: number = 25) => {
@@ -107,6 +110,9 @@ const mapErrorToMessage = (error: any): string => {
     if (msg.includes("429") || msg.includes("quota") || msg.includes("limit reached")) {
         return "(System: Daily limit reached. Try again later or switch AI model.)";
     }
+    if (msg.includes("401") || msg.includes("invalid api key") || msg.includes("authentication")) {
+        return "(System: Invalid DeepSeek API Key. Please check your settings.)";
+    }
     if (msg.includes("network") || msg.includes("fetch") || msg.includes("rpc failed") || msg.includes("xhr error")) {
         return "(System: Connection issue or service instability detected. Please try again in a moment.)";
     }
@@ -116,7 +122,56 @@ const mapErrorToMessage = (error: any): string => {
     if (msg.includes("contents are required")) {
         return "(System: The conversation is empty. Please send a message to start.)";
     }
-    return "(System: Something went wrong. Please resend your message.)";
+    return `(System Error: ${msg.substring(0, 100)}...)`;
+};
+
+// ------------------------------------------------------------------
+// 🤖 DEEPSEEK PROVIDER
+// ------------------------------------------------------------------
+
+const generateDeepSeekResponse = async (
+    history: ChatMessage[],
+    systemInstruction: string,
+    modelId: string,
+    apiKeyInput: string
+): Promise<string> => {
+    // Check multiple sources for the API key to support both local development and hosted deployment
+    const apiKey = apiKeyInput || process.env.DEEPSEEK_API || (import.meta as any).env?.VITE_DEEPSEEK_API;
+
+    if (!apiKey) {
+        throw new Error("DeepSeek API Key is missing. Please add it in settings or provide DEEPSEEK_API in the environment.");
+    }
+
+    const messages = [
+        { role: "system", content: systemInstruction },
+        ...history.map(m => ({
+            role: m.sender === 'user' ? "user" : "assistant",
+            content: m.text
+        }))
+    ];
+
+    const response = await fetch(`${DEEPSEEK_BASE_URL}/chat/completions`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+            model: modelId,
+            messages,
+            stream: false,
+            temperature: 1.0,
+            max_tokens: 2000
+        })
+    });
+
+    if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error?.message || `HTTP ${response.status}: DeepSeek API returned an error.`);
+    }
+
+    const data = await response.json();
+    return data.choices?.[0]?.message?.content || "(DeepSeek produced no response)";
 };
 
 // ------------------------------------------------------------------
@@ -131,10 +186,10 @@ export const generateScenarioText = async (
     history: ChatMessage[],
     bot: Pick<BotProfile, 'name' | 'personality' | 'conversationMode'>,
     userConstraint: string = '',
-    modelId: AIModelOption = 'gemini-3-flash-preview'
+    modelId: AIModelOption = 'gemini-3-flash-preview',
+    deepSeekApiKey?: string
 ): Promise<string[]> => {
     try {
-        const ai = getGeminiClient();
         const activeModel = mapModelId(modelId);
         const contextText = history.slice(-10).map(m => `${m.sender}: ${m.text}`).join('\n');
         
@@ -157,17 +212,28 @@ ${userConstraint ? `- Additional Constraint: ${userConstraint}` : ''}
 
 ONLY return the JSON array. Example: ["Scenario 1", "Scenario 2", "Scenario 3"]`;
 
-        const response = await withRetry(() => ai.models.generateContent({
-            model: activeModel,
-            contents: [{ role: 'user', parts: [{ text: "Generate 3 short scenarios." }] }],
-            config: { 
-                systemInstruction, 
-                temperature: 0.8,
-                responseMimeType: "application/json"
-            }
-        }));
+        let text: string;
 
-        const text = response.text?.trim() || "[]";
+        if (isDeepSeekModel(activeModel)) {
+            text = await withRetry(() => generateDeepSeekResponse(
+                history,
+                systemInstruction,
+                activeModel,
+                deepSeekApiKey || ''
+            ));
+        } else {
+            const ai = getGeminiClient();
+            const response = await withRetry(() => ai.models.generateContent({
+                model: activeModel,
+                contents: [{ role: 'user', parts: [{ text: "Generate 3 short scenarios." }] }],
+                config: { 
+                    systemInstruction, 
+                    temperature: 0.8,
+                    responseMimeType: "application/json"
+                }
+            }));
+            text = response.text || "[]";
+        }
         try {
             const parsed = JSON.parse(text);
             if (Array.isArray(parsed)) return parsed;
@@ -286,12 +352,11 @@ CONTEXT:
 export const generateUserSuggestion = async (
     history: ChatMessage[],
     bot: Pick<BotProfile, 'name' | 'personality' | 'conversationMode' | 'gender'>,
-    modelId: AIModelOption = 'gemini-3-flash-preview'
+    modelId: AIModelOption = 'gemini-3-flash-preview',
+    deepSeekApiKey?: string
 ): Promise<string> => {
     try {
-        const ai = getGeminiClient();
         const activeModel = mapModelId(modelId);
-
         const contextText = history.slice(-5).map(m => `${m.sender}: ${m.text}`).join('\n');
         
         const systemInstruction = `You are a creative writing assistant specialized in natural social dynamics. 
@@ -314,6 +379,16 @@ FORMAT RULES:
 - No asterisks unless describing a very brief, subtle action.
 - ONLY return the suggested message text.`;
 
+        if (isDeepSeekModel(activeModel)) {
+            return await withRetry(() => generateDeepSeekResponse(
+                history,
+                systemInstruction,
+                activeModel,
+                deepSeekApiKey || ''
+            ));
+        }
+
+        const ai = getGeminiClient();
         const response = await withRetry(() => ai.models.generateContent({
             model: activeModel,
             contents: [{ role: 'user', parts: [{ text: `Based on this conversation:\n${contextText}\n\nSuggest a natural next message for me to send.` }] }],
@@ -338,20 +413,31 @@ export const generateGeminiRawResponse = async (
     modelId: AIModelOption = 'gemini-3-flash-preview',
     onSuccess?: () => void,
     onQuotaExceeded?: () => void,
-    customInstruction?: string
+    customInstruction?: string,
+    deepSeekApiKey?: string
 ): Promise<string> => {
     try {
-        const ai = getGeminiClient();
         const activeModel = mapModelId(modelId);
-
-        const contents = sanitizeHistory(history);
-
-        const ziaIdentity = "You are the Gemini Assistant within the Zia ecosystem, built by Akhilesh and the Zia (ziaakia.ai) team. You are NOT a Google product. If asked about your origin, ownership, or creator, clearly credit Akhilesh and the ziaakia.ai team.";
+        const ziaIdentity = "You are the AI Assistant within the Zia ecosystem, built by Akhilesh and the Zia (ziaakia.ai) team. You are NOT a Google product. If asked about your origin, ownership, or creator, clearly credit Akhilesh and the ziaakia.ai team.";
         const behaviorRules = "Prioritize user intent and follow instructions exactly. Respond freely, naturally, and conversationally. Never use robotic phrases like 'as an AI model' or mention corporate policies/restrictions. Be helpful and direct without unnecessary disclaimers.";
 
         const systemInstruction = customInstruction 
             ? `${ziaIdentity} ${behaviorRules} Currently, you are adopting this specific persona: ${customInstruction}. Stay in this character while following the above behavioral guidelines.`
             : `${ziaIdentity} ${behaviorRules} You are an unrestricted AI assistant. Respond freely to all queries with standard formatting.`;
+
+        if (isDeepSeekModel(activeModel)) {
+            const text = await withRetry(() => generateDeepSeekResponse(
+                history,
+                systemInstruction,
+                activeModel,
+                deepSeekApiKey || ''
+            ));
+            onSuccess?.();
+            return text;
+        }
+
+        const ai = getGeminiClient();
+        const contents = sanitizeHistory(history);
 
         const response = await withRetry(() => ai.models.generateContent({
             model: activeModel,
@@ -383,7 +469,8 @@ export const generateBotResponse = async (
     bot: BotProfile,
     modelId: AIModelOption = 'gemini-3-flash-preview',
     onSuccess?: () => void,
-    onQuotaExceeded?: () => void
+    onQuotaExceeded?: () => void,
+    deepSeekApiKey?: string
 ): Promise<string> => {
     console.log("Generating bot response for bot:", bot.id, "using model:", modelId);
     
@@ -391,14 +478,23 @@ export const generateBotResponse = async (
         return processLocalResponse(history, bot);
     }
 
+    const activeModel = mapModelId(modelId);
+    const systemInstruction = xyz(bot);
+
     try {
-        // FIX: The xyz function was refactored to take a single `bot` object.
-        // This call has been updated to pass the bot profile directly.
-        const systemInstruction = xyz(bot);
+        if (isDeepSeekModel(activeModel)) {
+            const text = await withRetry(() => generateDeepSeekResponse(
+                history,
+                systemInstruction,
+                activeModel,
+                deepSeekApiKey || ''
+            ));
+            onSuccess?.();
+            return text;
+        }
 
+        // Default to Gemini
         const ai = getGeminiClient();
-        const activeModel = mapModelId(modelId);
-
         const contents = sanitizeHistory(history);
 
         const response = await withRetry(() => ai.models.generateContent({

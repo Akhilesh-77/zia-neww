@@ -312,6 +312,7 @@ interface ChatViewProps {
   onUpdateHistory: (newHistory: ChatMessage[]) => void;
   onUpdateBot: (bot: BotProfile) => void;
   selectedAI: AIModelOption;
+  deepSeekApiKey?: string;
   voicePreference: VoicePreference | null;
   onEdit: (id: string) => void;
   currentUser: User;
@@ -362,7 +363,7 @@ const virtuosoComponents = {
 };
 
 const ChatView: React.FC<ChatViewProps> = ({ 
-    bot, onBack, onUpdateHistory, onUpdateBot, 
+    bot, onBack, onUpdateHistory, onUpdateBot, selectedAI, deepSeekApiKey,
     voicePreference, onEdit, currentUser, logSession, 
     botReplyDelay, isTyping, onSendMessage, onContinue, 
     onRegenerate, isFloatingWindowEnabled, onToggleFloatingWindow,
@@ -619,7 +620,8 @@ const ChatView: React.FC<ChatViewProps> = ({
         const suggestion = await generateUserSuggestion(
             chatHistory,
             { name: bot.name, personality: bot.personality, conversationMode: bot.conversationMode, gender: bot.gender },
-            'gemini-3-flash-preview'
+            selectedAI,
+            deepSeekApiKey
         );
         setInput(suggestion);
     } catch (err) {
@@ -638,7 +640,8 @@ const ChatView: React.FC<ChatViewProps> = ({
               chatHistory,
               bot,
               scenarioConstraint,
-              'gemini-3-flash-preview'
+              selectedAI,
+              deepSeekApiKey
           );
           setGeneratedScenarios(scenarios);
       } catch (err) {

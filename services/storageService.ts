@@ -34,6 +34,7 @@ interface UserData {
     internalClipboard: string; // FIX 2: Added for persistent copy/paste
     selectedBotId: string | null;
     isFloatingWindowEnabled: boolean;
+    deepSeekApiKey: string;
 }
 
 const OLD_STORAGE_KEY = 'zia_userData';
@@ -60,6 +61,7 @@ const KEYS: { [K in keyof UserData]: string } = {
     internalClipboard: 'zia_internalClipboard',
     selectedBotId: 'zia_selectedBotId',
     isFloatingWindowEnabled: 'zia_isFloatingWindowEnabled',
+    deepSeekApiKey: 'zia_deepSeekApiKey',
 };
 
 // Internal helper to sync to a secondary storage layer (Resilience)
